@@ -28,7 +28,7 @@ a format change only.
 
 In an [OctoConv Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md) checkout, add `image` to
 `COMPOSE_PROFILES` in `deploy/standalone/.env`. Keep any existing profiles.
-Run `docker compose up -d` from `deploy/standalone`. The stack configures
+Run `docker compose up -d --build` from `deploy/standalone`. The stack configures
 the worker certificate and manifest. Use a Linux host or VM with Landlock.
 
 Use an existing PNG file named `photo.png`.
