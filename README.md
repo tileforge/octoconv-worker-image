@@ -1,9 +1,67 @@
-# octoconv-worker-image
+# 🐙 OctoConv Image Worker
 
-Image worker for OctoConv. One process serves one approved manifest over Worker Protocol v2.
+Convert images between PNG, JPEG, WebP, HEIC and TIFF using libvips. Choose a
+different output format and keep the source file untouched.
 
-The process reads `IMAGE_PROTOCOL_CORE_URL`, `IMAGE_PROTOCOL_CLIENT_CERT`, `IMAGE_PROTOCOL_CLIENT_KEY`, `IMAGE_PROTOCOL_CLIENT_CA`, `IMAGE_PROTOCOL_WORKER_ID`, and `IMAGE_PROTOCOL_MANIFEST_PATH`. It refuses to start when `DATABASE_URL` or `REDIS_ADDR` is set. `IMAGE_WORKER_CONCURRENCY` must be unset or `1`. Hello and pull advertise one slot, and one conversion runs at a time.
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="assets/readme/hero-mobile.svg">
+    <img src="assets/readme/hero.svg" width="100%"
+         alt="PNG to WebP with libvips.">
+  </picture>
+</p>
 
-`schema/manifest-image-convert.json` is capability `octoconv.convert.image` version 1. It names the 20 ordered pairs among png, jpg, webp, heic, and tiff. `parameter_schema` is empty. `schema/manifest-image-render.json` is capability `octoconv.render.image` version 1, in a separate file. Five sources, png, jpg, webp, heic, and tiff, each go to png, including png to png. Its `parameter_schema` is empty.
+[Quick start](#quick-start) · [Formats](#formats-and-options) · [Worker setup](docs/worker.md) · [Manifest](schema/manifest-image-convert.json)
 
-`vips` must be on `PATH`. Render also uses vips. The default engine budget is 120s (`IMAGE_ENGINE_TIMEOUT`). The output ceiling is 100 MiB. Landlock confines vips to the job directory. The read-only set is `/lib`, `/usr/lib`, `/etc/ld.so.cache`, `/proc/self/auxv`, `/proc/self/status`, `/proc/filesystems`, `/proc/cpuinfo`, `/sys/devices/system/cpu/online`, and `/sys/devices/system/cpu/possible`, plus the resolved `vips` binary. `IMAGE_SANDBOX_DISABLED=true` turns confinement off. A sandbox setup failure exits 78. Empty parameters are accepted. Any parameter key fails before vips starts. A protocol assignment has no size and draws 1280. Direct Convert accepts only size from 256 through 2048. The manifest is not approved.
+## Formats and options
+
+| Goal | Request |
+|---|---|
+| Convert a photo | Choose any of the other four formats as `target` |
+| Generate a square preview | Use the separate [image render manifest](schema/manifest-image-render.json) where supported |
+
+The conversion manifest covers **20 ordered pairs**. Use `jpg` for JPEG.
+The worker rejects nonempty `parameters`. The API example below requests
+a format change only.
+
+## Quick start
+
+In an [OctoConv Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md) checkout, add `image` to
+`COMPOSE_PROFILES` in `deploy/standalone/.env`. Keep any existing profiles.
+Run `docker compose up -d --build` from `deploy/standalone`. The stack configures
+the worker certificate and manifest. Use a Linux host or VM with Landlock.
+
+Use an existing PNG file named `photo.png`.
+
+From the input directory, submit the job with Bash and curl. Use a client
+key from [Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md#client-access).
+
+```bash
+API=http://127.0.0.1:8090
+read -rs -p 'OctoConv API key ' OCTOCONV_API_KEY
+printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
+  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs" -H @- \
+  -F operation=convert -F target=webp \
+  -F file=@photo.png
+```
+
+Use the returned `job_id` to [check the job](https://github.com/tileforge/octoconv/blob/main/docs/API.md) with the same key.
+
+**Expected result** — A WebP image. Once the job is `done`, follow the signed
+download link using your installation's trusted CA.
+
+## Run a worker
+
+[Setup and runtime limits](docs/worker.md) cover local builds, manual mTLS
+configuration and the engine dependencies. For a worker on another machine,
+follow [remote enrollment](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/REMOTE.md) with role `image`.
+
+## Development
+
+Run from the repository root with Go 1.27.3 or later.
+
+```bash
+go build ./...
+go vet ./...
+go test ./...
+```
