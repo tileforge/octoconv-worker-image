@@ -101,7 +101,7 @@ func manifestOperation(manifest []byte) (string, error) {
 		return "", errors.New("image protocol manifest")
 	}
 	switch legacy.Operation {
-	case convert.OperationConvert, convert.OperationRender, convert.OperationCutout:
+	case convert.OperationConvert, convert.OperationRender, convert.OperationCutout, convert.OperationOptimize:
 		return legacy.Operation, nil
 	default:
 		return "", errors.New("image protocol manifest")
@@ -715,12 +715,18 @@ func (c *protocolClient) runAssignment(ctx context.Context, asgn assignmentJSON,
 		return c.fail(ctx, asgn, "engine_error", "assignment")
 	}
 	var opts map[string]any
-	if c.operation == convert.OperationCutout {
+	switch c.operation {
+	case convert.OperationOptimize:
+		if asgn.CapabilityID != "octoconv.optimize.image" || asgn.CapabilityVersion != 1 || in.Format != out.Format {
+			return c.fail(ctx, asgn, "engine_error", "assignment")
+		}
+		opts, err = convert.OptimizeOptions(in.Format, asgn.Parameters)
+	case convert.OperationCutout:
 		opts, err = convert.CutoutOptions(asgn.Parameters)
 		if convert.NormalizeFormat(in.Format) != in.Format || convert.NormalizeFormat(out.Format) != out.Format {
 			return c.fail(ctx, asgn, "engine_error", "assignment")
 		}
-	} else {
+	default:
 		opts, err = assignmentParameters(asgn.Parameters)
 	}
 	if err != nil {

@@ -41,10 +41,14 @@ func (c *LibvipsConverter) WithSandbox(helper []string) *LibvipsConverter {
 func Current() *LibvipsConverter { return live }
 
 func (c *LibvipsConverter) jobExec(workDir string) engineExec {
+	return c.jobEngines(workDir, imageEngines)
+}
+
+func (c *LibvipsConverter) jobEngines(workDir string, engines []string) engineExec {
 	if resolved, err := filepath.EvalSymlinks(workDir); err == nil {
 		workDir = resolved
 	}
-	return c.sandbox.forJobRW(workDir, nil, imageReadOnly, imageEngines).withEnv(imageEngineEnv(workDir))
+	return c.sandbox.forJobRW(workDir, nil, imageReadOnly, engines).withEnv(imageEngineEnv(workDir))
 }
 
 // ImageProof is what ImagePreflight observed inside the job directory.
