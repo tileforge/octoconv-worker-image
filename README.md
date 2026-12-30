@@ -42,7 +42,8 @@ curl -H "Authorization: ApiKey $OCTOCONV_API_KEY" \
 
 Use a single JPEG, PNG or WebP up to 16 MiB, 12 million pixels and 8192
 pixels per side. The result is a PNG or lossless WebP up to 64 MiB.
-The worker applies EXIF orientation and drops metadata. Output dimensions
+The worker applies EXIF orientation, converts embedded profiles to sRGB,
+scales 16-bit grayscale PNG to 8-bit and drops metadata. Output dimensions
 match the displayed image. Existing alpha limits the predicted opacity.
 `background` defaults to `transparent` and also accepts `white` or `#RRGGBB`.
 Use a photograph with a clear foreground. Inspect hair, glass, thin parts

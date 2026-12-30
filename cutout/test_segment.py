@@ -32,6 +32,39 @@ class CutoutTests(unittest.TestCase):
                 self.assertEqual(out.getpixel((1, 0)), (0, 255, 0, 64))
                 self.assertEqual(out.getpixel((2, 0)), (0, 0, 0, 0))
 
+    def test_grayscale_16bit_midpoint_and_transparency(self):
+        import numpy as np
+
+        src = self.root / "in.png"
+        dst = self.root / "out.png"
+        Image.fromarray(np.array([[0, 32768, 65535, 257]], dtype=np.uint16)).save(src, transparency=257)
+        segment.process(src, dst, "transparent", lambda im: Image.new("L", im.size, 255))
+        with Image.open(dst) as result:
+            self.assertEqual(list(result.get_flattened_data()), [
+                (0, 0, 0, 255), (128, 128, 128, 255), (255, 255, 255, 255), (0, 0, 0, 0)
+            ])
+
+    def test_embedded_profile_normalized_without_changing_alpha(self):
+        from PIL import ImageCms
+
+        # Swap the red and blue primaries in a synthetic RGB profile. A
+        # mode-only conversion or stripping the profile leaves red unchanged.
+        profile = bytearray(ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes())
+        def offset(tag):
+            i = profile.index(tag, 132)
+            return int.from_bytes(profile[i + 4:i + 8], "big")
+        red, blue = offset(b"rXYZ"), offset(b"bXYZ")
+        profile[red:red + 20], profile[blue:blue + 20] = profile[blue:blue + 20], profile[red:red + 20]
+        src = self.root / "in.png"
+        dst = self.root / "out.png"
+        Image.new("RGBA", (10, 10), (255, 0, 0, 160)).save(src, icc_profile=bytes(profile))
+        segment.process(src, dst, "transparent", lambda im: Image.new("L", im.size, 255))
+        with Image.open(dst) as result:
+            r, g, b, a = result.getpixel((3, 3))
+            self.assertTrue(r < 5 and g < 5 and b > 250)
+            self.assertEqual(a, 160)
+            self.assertNotIn("icc_profile", result.info)
+
     def test_orientation_and_flattening(self):
         src = self.root / "in.jpg"
         dst = self.root / "out.png"

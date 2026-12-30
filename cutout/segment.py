@@ -5,6 +5,7 @@ import re
 import resource
 import sys
 import warnings
+from io import BytesIO
 from pathlib import Path
 
 MODEL = "/opt/cutout/model.onnx"
@@ -69,8 +70,42 @@ def predict(image, engine):
     return Image.fromarray(alpha.round().astype("uint8")).resize(image.size, Image.Resampling.LANCZOS)
 
 
+def to_srgb(original):
+    """Normalize displayed pixels before dropping metadata or predicting alpha."""
+    from PIL import Image, ImageCms, ImageOps
+
+    profile = original.info.get("icc_profile")
+    oriented = ImageOps.exif_transpose(original)
+    if oriented.mode.startswith("I;16"):
+        import numpy as np
+
+        # Pillow clips integer samples at 255 on a direct RGBA conversion.
+        pixels = np.asarray(oriented, dtype=np.uint32)
+        gray = Image.fromarray(((pixels + 128) // 257).astype("uint8"))
+        transparent = original.info.get("transparency")
+        rgba = gray.convert("RGBA")
+        if isinstance(transparent, int):
+            rgba.putalpha(Image.fromarray((pixels != transparent).astype("uint8") * 255))
+        color = gray
+    else:
+        rgba = oriented.convert("RGBA")
+        if oriented.mode == "CMYK":
+            color = oriented
+        elif oriented.mode in ("L", "LA", "1"):
+            color = oriented.convert("L")
+        else:
+            color = rgba.convert("RGB") if profile else None
+    if profile:
+        source = ImageCms.ImageCmsProfile(BytesIO(profile))
+        rgb = ImageCms.profileToProfile(color, source, ImageCms.createProfile("sRGB"), outputMode="RGB")
+        rgb.putalpha(rgba.getchannel("A"))
+        rgba = rgb
+    rgba.info.clear()
+    return rgba
+
+
 def process(source, destination, background, mask_fn):
-    from PIL import Image, ImageChops, ImageOps
+    from PIL import Image, ImageChops
 
     if source.stat().st_size > MAX_INPUT or destination.suffix not in (".png", ".webp"):
         raise ValueError("unsupported file")
@@ -81,8 +116,7 @@ def process(source, destination, background, mask_fn):
     with Image.open(source, formats=[FORMATS[source.suffix]]) as original:
         if max(original.size) > 8192 or original.width * original.height > PIXELS or getattr(original, "n_frames", 1) != 1:
             raise ValueError("expected one bounded frame")
-        image = ImageOps.exif_transpose(original).convert("RGBA")
-    image.info.clear()
+        image = to_srgb(original)
     alpha = ImageChops.multiply(image.getchannel("A"), mask_fn(image))
     if background == "transparent":
         image.putalpha(alpha)
