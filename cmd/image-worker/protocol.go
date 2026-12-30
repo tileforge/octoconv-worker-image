@@ -101,7 +101,7 @@ func manifestOperation(manifest []byte) (string, error) {
 		return "", errors.New("image protocol manifest")
 	}
 	switch legacy.Operation {
-	case convert.OperationConvert, convert.OperationRender:
+	case convert.OperationConvert, convert.OperationRender, convert.OperationCutout:
 		return legacy.Operation, nil
 	default:
 		return "", errors.New("image protocol manifest")
@@ -263,6 +263,16 @@ func runProtocol(ctx context.Context, dial protocolDial) error {
 		return err
 	}
 	defer client.close()
+	if client.operation == convert.OperationCutout {
+		check, cancel := context.WithTimeout(ctx, min(client.engineLimit, 60*time.Second))
+		conv := convert.CutoutConverter{Image: convert.Current()}
+		err = conv.Preflight(check)
+		cancel()
+		if err != nil {
+			return fmt.Errorf("cutout preflight: %w", err)
+		}
+		convert.Default.Register(conv)
+	}
 	err = client.loop(ctx)
 	if err == nil || (ctx.Err() != nil && !errors.Is(err, errSessionClosed)) {
 		return nil
@@ -704,7 +714,15 @@ func (c *protocolClient) runAssignment(ctx context.Context, asgn assignmentJSON,
 	if err != nil {
 		return c.fail(ctx, asgn, "engine_error", "assignment")
 	}
-	opts, err := assignmentParameters(asgn.Parameters)
+	var opts map[string]any
+	if c.operation == convert.OperationCutout {
+		opts, err = convert.CutoutOptions(asgn.Parameters)
+		if convert.NormalizeFormat(in.Format) != in.Format || convert.NormalizeFormat(out.Format) != out.Format {
+			return c.fail(ctx, asgn, "engine_error", "assignment")
+		}
+	} else {
+		opts, err = assignmentParameters(asgn.Parameters)
+	}
 	if err != nil {
 		return c.fail(ctx, asgn, "engine_error", "assignment")
 	}
@@ -893,6 +911,9 @@ func (c *protocolClient) convert(ctx context.Context, from, to string, src []byt
 	}
 	if err := conv.Convert(convertCtx, inPath, outPath, callOpts); err != nil {
 		return nil, err
+	}
+	if c.operation == convert.OperationCutout && (maxOut <= 0 || maxOut > convert.MaxCutoutOutput) {
+		maxOut = convert.MaxCutoutOutput
 	}
 	primary, err := readLimitedJobFile(outPath, maxOut)
 	if err == nil && previews.work != nil {
@@ -1285,7 +1306,11 @@ func (c *protocolClient) getFile(ctx context.Context, href string) ([]byte, erro
 	if _, err := requireHTTPS(href); err != nil {
 		return nil, err
 	}
-	return c.do(ctx, c.fileHTTP, http.MethodGet, href, nil, "", "", "", maxProtocolFileBytes)
+	limit := maxProtocolFileBytes
+	if c.operation == convert.OperationCutout {
+		limit = convert.MaxCutoutInput
+	}
+	return c.do(ctx, c.fileHTTP, http.MethodGet, href, nil, "", "", "", limit)
 }
 
 func (c *protocolClient) putFile(ctx context.Context, href string, body []byte, contentType string) error {

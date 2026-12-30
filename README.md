@@ -24,6 +24,36 @@ The conversion manifest covers **20 ordered pairs**. Use `jpg` for JPEG.
 The worker rejects nonempty `parameters`. The API example below requests
 a format change only.
 
+## Local background removal
+
+Enable the separate `image-cutout` profile in Standalone. The ordinary
+conversion and preview images do not include the model. For self-managed
+workers build `Dockerfile.cutout` and use the
+[cutout manifest](schema/manifest-image-cutout.json) with its own identity.
+The profile runs CPU inference with two threads and a 3 GiB container limit.
+The Linux child requires Landlock and denies network sockets. Preflight
+loads the local model before registration.
+
+```bash
+curl -H "Authorization: ApiKey $OCTOCONV_API_KEY" \
+  -F operation=cutout -F target=png -F file=@photo.jpg \
+  -F 'opts={"background":"transparent"}' "$OCTOCONV_URL/v1/jobs"
+```
+
+Use a single JPEG, PNG or WebP up to 16 MiB, 12 million pixels and 8192
+pixels per side. The result is a PNG or lossless WebP up to 64 MiB.
+The worker applies EXIF orientation, converts embedded profiles to sRGB,
+scales 16-bit grayscale PNG to 8-bit and drops metadata. Output dimensions
+match the displayed image. Existing alpha limits the predicted opacity.
+`background` defaults to `transparent` and also accepts `white` or `#RRGGBB`.
+Use a photograph with a clear foreground. Inspect hair, glass, thin parts
+and shadows before publishing. Multi-frame files are rejected.
+
+The build verifies the ONNX weights of [IS-Net](https://github.com/xuebinqin/DIS)
+([Apache 2.0](cutout/LICENSE.IS-Net)) distributed by
+[rembg](https://github.com/danielgatis/rembg/releases/tag/v0.0.0).
+The model runs locally. Run `mise run test:cutout` to test the container.
+
 ## Quick start
 
 In an [OctoConv Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md) checkout, add `image` to
