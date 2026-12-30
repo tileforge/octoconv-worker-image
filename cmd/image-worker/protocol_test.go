@@ -1035,3 +1035,13 @@ func runImageRenderAssignment(t *testing.T, src []byte, from, to string, params 
 	defer mu.Unlock()
 	return fails, puts
 }
+
+func TestCutoutManifestOperation(t *testing.T) {
+	data, err := os.ReadFile("../../schema/manifest-image-cutout.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if op, err := manifestOperation(data); err != nil || op != "cutout" {
+		t.Fatalf("manifest: %s %v", op, err)
+	}
+}

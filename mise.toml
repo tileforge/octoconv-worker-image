@@ -22,3 +22,9 @@ run = '''
 changes=$(git diff --cached --numstat) || exit 1
 printf '%s\n' "$changes" | awk -F '\t' '$1 ~ /^[0-9]+$/ && $1 > 100 { print $3 ": " $1 " staged additions"; bad=1 } END { exit bad }'
 '''
+
+[tasks."test:cutout"]
+run = """
+docker build -f Dockerfile.cutout -t octoconv-cutout:local .
+docker run --rm --network none --read-only --cap-drop=ALL --security-opt=no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,nodev,size=192m -v "$PWD/cutout/test_segment.py:/opt/cutout/test_segment.py:ro" --entrypoint python3 octoconv-cutout:local -B test_segment.py
+"""
