@@ -21,8 +21,29 @@ different output format and keep the source file untouched.
 | Generate a square preview | Use the separate [image render manifest](schema/manifest-image-render.json) where supported |
 
 The conversion manifest covers **20 ordered pairs**. Use `jpg` for JPEG.
-The worker rejects nonempty `parameters`. The API example below requests
+The conversion role rejects nonempty `parameters`. The API example below requests
 a format change only.
+
+## File optimization
+
+Enable the separate `image-optimize` profile and its
+[manifest](schema/manifest-image-optimize.json). It uses the standard image
+worker container and an independent Worker Protocol identity.
+
+```sh
+curl -H "Authorization: ApiKey $OCTOCONV_API_KEY" \
+  -F operation=optimize -F target=jpg -F file=@photo.jpg "$OCTOCONV_URL/v1/jobs"
+```
+
+Submit a single JPEG, PNG or WebP with the same output format. The default
+`lossless` mode uses jpegtran, OptiPNG or cwebp. For JPEG and WebP only, add
+`-F 'opts={"mode":"lossy","quality":80}'` to allow recompression. Quality
+is an integer from 1 to 100, defaulting to 80 in lossy mode. PNG is always
+lossless. Animation is unsupported.
+
+The worker returns the original bytes if a valid result would be the same
+size or larger. A decoding or processing error fails the job. Limits are
+100 MiB and 100 million pixels, subject to smaller server limits.
 
 ## Local background removal
 

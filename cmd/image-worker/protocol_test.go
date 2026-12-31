@@ -977,6 +977,10 @@ func TestImageRenderAssignmentUndrawable(t *testing.T) {
 }
 
 func runImageRenderAssignment(t *testing.T, src []byte, from, to string, params json.RawMessage, rec *recordingConverter) (int, []putBody) {
+	return runImageAssignment(t, convert.OperationRender, src, from, to, params, rec, convert.MaxFileBytes)
+}
+
+func runImageAssignment(t *testing.T, operation string, src []byte, from, to string, params json.RawMessage, rec *recordingConverter, maxOut int64) (int, []putBody) {
 	t.Helper()
 	var mu sync.Mutex
 	fails := 0
@@ -1005,13 +1009,13 @@ func runImageRenderAssignment(t *testing.T, src []byte, from, to string, params 
 		}
 	}), nil)
 	c.fileHTTP = c.coreHTTP
-	c.operation = convert.OperationRender
+	c.operation = operation
 	c.engineLimit = time.Minute
 	c.leaseSeconds = 30
 	c.sessionToken = "token"
 	if rec != nil {
 		c.lookupOp = func(op, gotFrom, gotTo string) (convert.Converter, bool) {
-			if op != convert.OperationRender || gotFrom != from || gotTo != to {
+			if op != operation || gotFrom != from || gotTo != to {
 				return nil, false
 			}
 			return rec, true
@@ -1019,14 +1023,16 @@ func runImageRenderAssignment(t *testing.T, src []byte, from, to string, params 
 	}
 	href := c.core.String() + "/objects/render"
 	asgn := assignmentJSON{
-		AttemptID:       "render-" + from + "-" + string(params),
-		AttemptToken:    "attempt-token",
-		AttemptDeadline: time.Now().Add(30 * time.Minute).Format(time.RFC3339Nano),
-		LeaseExpiresAt:  time.Now().Add(time.Hour).Format(time.RFC3339Nano),
-		Limits:          limitsJSON{MaxOutputBytes: convert.MaxFileBytes},
-		Parameters:      params,
-		Inputs:          []fileLinkJSON{{Role: "source", Ordinal: 0, Href: href, Format: from}},
-		Outputs:         []fileLinkJSON{{Role: "primary", Ordinal: 0, Href: href, Format: to}},
+		CapabilityID:      "octoconv." + operation + ".image",
+		CapabilityVersion: 1,
+		AttemptID:         operation + "-" + from + "-" + string(params),
+		AttemptToken:      "attempt-token",
+		AttemptDeadline:   time.Now().Add(30 * time.Minute).Format(time.RFC3339Nano),
+		LeaseExpiresAt:    time.Now().Add(time.Hour).Format(time.RFC3339Nano),
+		Limits:            limitsJSON{MaxOutputBytes: maxOut},
+		Parameters:        params,
+		Inputs:            []fileLinkJSON{{Role: "source", Ordinal: 0, Href: href, Format: from}},
+		Outputs:           []fileLinkJSON{{Role: "primary", Ordinal: 0, Href: href, Format: to}},
 	}
 	if err := c.runAssignment(context.Background(), asgn, controlJSON{}); err != nil {
 		t.Fatal(err)
