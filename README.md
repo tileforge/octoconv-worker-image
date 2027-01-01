@@ -1,7 +1,7 @@
 # 🐙 OctoConv Image Worker
 
-Convert images between PNG, JPEG, WebP, HEIC and TIFF using libvips. Choose a
-different output format and keep the source file untouched.
+Convert images between PNG, JPEG, WebP, HEIC and TIFF with libvips.
+Separate profiles compress files, create previews or remove backgrounds.
 
 <p align="center">
   <picture>
@@ -11,18 +11,64 @@ different output format and keep the source file untouched.
   </picture>
 </p>
 
-[Quick start](#quick-start) · [Formats](#formats-and-options) · [Worker setup](docs/worker.md) · [Manifest](schema/manifest-image-convert.json)
+[Quick start](#quick-start) · [Formats](#formats-and-options) · [Compression](#file-optimization) · [Cutouts](#local-background-removal) ·
+[Worker setup](docs/worker.md) · [Manifest](schema/manifest-image-convert.json)
+
+## Quick start
+
+**Run the worker** on a Linux host or VM with Landlock.
+From the root of a fresh [OctoConv Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md) checkout, run
+
+```sh
+./octoconv install --profiles image
+```
+
+For an existing installation, add `image` to `COMPOSE_PROFILES` in
+`deploy/standalone/.env`. Keep the existing profiles and settings, then run
+`docker compose up -d --build` from `deploy/standalone`.
+
+**Convert a PNG to WebP.** Run this example from the Core checkout root.
+Use Bash, curl and a [client key](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md#client-access).
+
+```bash
+API=http://127.0.0.1:8090
+read -rs -p 'OctoConv API key ' OCTOCONV_API_KEY
+printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
+  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs" -H @- \
+  -F operation=convert -F target=webp \
+  -F file=@internal/e2e/testdata/sample.png
+```
+
+Enter the `job_id` from the response to [check the job](https://github.com/tileforge/octoconv/blob/main/docs/API.md).
+
+```bash
+read -r -p 'Job ID ' JOB_ID
+printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
+  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs/$JOB_ID" -H @-
+```
+
+Repeat the status request while the job is `queued` or `active`. If it
+fails, check `error_code`. When it is `done`, open `download_url` with the
+[installation CA](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md#client-access).
+Keep the signed link private and send the API key only to Core.
+
+**Expected result** — A 16 × 16 WebP image from the sample PNG.
 
 ## Formats and options
 
-| Goal | Request |
-|---|---|
-| Convert a photo | Choose any of the other four formats as `target` |
-| Generate a square preview | Use the separate [image render manifest](schema/manifest-image-render.json) where supported |
+| Goal | Operation | Standalone profile | Target |
+|---|---|---|---|
+| Convert between PNG, JPEG, WebP, HEIC and TIFF | `convert` | `image` | Any of the other four formats |
+| Make a 1280 × 1280 preview | [`render`](schema/manifest-image-render.json) | `image-render` | `png` |
+| [Compress a file](#file-optimization) | `optimize` | `image-optimize` | Same as input |
+| [Remove the background](#local-background-removal) | `cutout` | `image-cutout` | `png` or `webp` |
 
 The conversion manifest covers **20 ordered pairs**. Use `jpg` for JPEG.
-The conversion role rejects nonempty `parameters`. The API example below requests
-a format change only.
+Omit `opts` for conversions. The worker rejects nonempty `parameters`
+before starting libvips. The default output limit is 100 MiB.
+
+The examples below use a local `photo.jpg` and the API address and key from
+[Quick start](#quick-start). Enable the corresponding profile first.
 
 ## File optimization
 
@@ -30,9 +76,10 @@ Enable the separate `image-optimize` profile and its
 [manifest](schema/manifest-image-optimize.json). It uses the standard image
 worker container and an independent Worker Protocol identity.
 
-```sh
-curl -H "Authorization: ApiKey $OCTOCONV_API_KEY" \
-  -F operation=optimize -F target=jpg -F file=@photo.jpg "$OCTOCONV_URL/v1/jobs"
+```bash
+printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
+  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs" -H @- \
+  -F operation=optimize -F target=jpg -F file=@photo.jpg
 ```
 
 Submit a single JPEG, PNG or WebP with the same output format. The default
@@ -56,9 +103,10 @@ The Linux child requires Landlock and denies network sockets. Preflight
 loads the local model before registration.
 
 ```bash
-curl -H "Authorization: ApiKey $OCTOCONV_API_KEY" \
+printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
+  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs" -H @- \
   -F operation=cutout -F target=png -F file=@photo.jpg \
-  -F 'opts={"background":"transparent"}' "$OCTOCONV_URL/v1/jobs"
+  -F 'opts={"background":"transparent"}'
 ```
 
 Use a single JPEG, PNG or WebP up to 16 MiB, 12 million pixels and 8192
@@ -74,32 +122,6 @@ The build verifies the ONNX weights of [IS-Net](https://github.com/xuebinqin/DIS
 ([Apache 2.0](cutout/LICENSE.IS-Net)) distributed by
 [rembg](https://github.com/danielgatis/rembg/releases/tag/v0.0.0).
 The model runs locally. Run `mise run test:cutout` to test the container.
-
-## Quick start
-
-In an [OctoConv Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md) checkout, add `image` to
-`COMPOSE_PROFILES` in `deploy/standalone/.env`. Keep any existing profiles.
-Run `docker compose up -d --build` from `deploy/standalone`. The stack configures
-the worker certificate and manifest. Use a Linux host or VM with Landlock.
-
-Use an existing PNG file named `photo.png`.
-
-From the input directory, submit the job with Bash and curl. Use a client
-key from [Standalone](https://github.com/tileforge/octoconv/blob/main/deploy/standalone/README.md#client-access).
-
-```bash
-API=http://127.0.0.1:8090
-read -rs -p 'OctoConv API key ' OCTOCONV_API_KEY
-printf 'Authorization: ApiKey %s\n' "$OCTOCONV_API_KEY" |
-  curl -q --noproxy 127.0.0.1 -fsS "$API/v1/jobs" -H @- \
-  -F operation=convert -F target=webp \
-  -F file=@photo.png
-```
-
-Use the returned `job_id` to [check the job](https://github.com/tileforge/octoconv/blob/main/docs/API.md) with the same key.
-
-**Expected result** — A WebP image. Once the job is `done`, follow the signed
-download link using your installation's trusted CA.
 
 ## Run a worker
 
@@ -136,3 +158,8 @@ go build ./...
 go vet ./...
 go test ./...
 ```
+
+## License
+
+This repository does not specify a project license. The [IS-Net license](cutout/LICENSE.IS-Net)
+applies to the background removal model.
