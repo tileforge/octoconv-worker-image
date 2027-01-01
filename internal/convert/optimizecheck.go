@@ -42,10 +42,13 @@ func inspectRaster(ctx context.Context, path, format string, source bool) (raste
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || uint64(cfg.Width)*uint64(cfg.Height) > 100_000_000 {
 		return raster{}, errOptimizeImage
 	}
-	if format != "jpg" {
-		if err := checkChunks(ctx, file, info.Size(), format); err != nil {
-			return raster{}, err
-		}
+	if format == "jpg" {
+		err = checkJPEG(ctx, file, info.Size())
+	} else {
+		err = checkChunks(ctx, file, info.Size(), format)
+	}
+	if err != nil {
+		return raster{}, err
 	}
 	return raster{info.Size(), image.Pt(cfg.Width, cfg.Height)}, ctx.Err()
 }

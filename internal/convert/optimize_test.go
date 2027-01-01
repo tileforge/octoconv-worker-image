@@ -82,4 +82,16 @@ func TestOptimizeRejectsInvalidInput(t *testing.T) {
 	if err := c.Convert(t.Context(), in, out, nil); !errors.Is(err, errOptimizeImage) {
 		t.Errorf("animated WebP: %v", err)
 	}
+	in, out = in+".jpg", out+".jpg"
+	frame := optimizeJPEGFrame(t)
+	write(frame)
+	if err := c.Convert(ctx, in, out, nil); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	for _, tail := range [][]byte{nil, {0xff}, {0xff, 0xfe, 0, 1}, {0xff, 0xfe, 0, 8, 0xff, 0xd9}} {
+		write(append(bytes.Clone(frame[:len(frame)-2]), tail...))
+		if err := c.Convert(t.Context(), in, out, nil); !errors.Is(err, errOptimizeImage) {
+			t.Errorf("invalid JPEG tail %x: %v", tail, err)
+		}
+	}
 }
