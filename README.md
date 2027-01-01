@@ -93,7 +93,8 @@ Submit a single JPEG, PNG or WebP with the same output format. The default
 `lossless` mode uses jpegtran, OptiPNG or cwebp. For JPEG and WebP only, add
 `-F 'opts={"mode":"lossy","quality":80}'` to allow recompression. Quality
 is an integer from 1 to 100, defaulting to 80 in lossy mode. PNG is always
-lossless. Animation is unsupported.
+lossless. The worker rejects animated images, multi-picture JPEGs (MPF/MPO)
+and concatenated JPEGs. Progressive JPEGs and embedded thumbnails are supported.
 
 The worker returns the original bytes if a valid result would be the same
 size or larger. A decoding or processing error fails the job. Limits are

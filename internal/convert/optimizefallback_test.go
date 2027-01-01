@@ -54,6 +54,7 @@ func TestOptimizeFallbackRequiresAValidCandidate(t *testing.T) {
 		{jpg("xyz"), nil, nil, true},
 		{jpg("xyz"), failed, nil, false},
 		{jpg("xyz"), nil, failed, false},
+		{bytes.Repeat(original, 2), nil, nil, false},
 		{bytes.Repeat([]byte("x"), len(original)), nil, nil, false},
 	} {
 		c := OptimizeConverter{run: func(_ context.Context, engine string, args ...string) error {
